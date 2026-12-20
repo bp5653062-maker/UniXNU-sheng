@@ -987,40 +987,40 @@ if MACOS:
     input_objects += [aes_late, AES_OUT / 'aes-bindings.o', AES_OUT / 'aes-addresses.o', AES_OUT / 'SoftwareAesProbe.o',
                       AES_OUT / 'FairPlayIdentity.o']
     print(f'AES: {len(aes_used)} original bindings, {aes_vt} matches the original {len(aes_slots)} diversities')
-    # macOS: external USB-C DP IOMobileFramebufferLegacy subclass (/arm-io/dispext0, gated behind boot-arg dp=3).
-    # Shares OriginalLegacyFramebufferABI.h and original-bindings.o with NativeLegacyDisplay; verify exact PAC vtable match.
-    ext_obj = OUT / 'ShengExternalDisplay.o'
-    compile_cpp(KITS / 'ShengExternalDisplay.cpp', ext_obj,
-                ('-Oz', '-I', str(OUT), '-I', str(ROOT / 'drivers/GopFramebuffer'), '-I', str(KITS)))
-    ext_raw = ext_obj.read_bytes()
-    ext_found = object_symbols(ext_raw)
-    ext_vt = '__ZTV20ShengExternalDisplay'
-    ext_own = ('__ZN20ShengExternalDisplay', '__ZNK20ShengExternalDisplay')
-    ext_entries = object_vtable(ext_raw, ext_found, ext_vt, len(slots) + 1)
-    require(all(ext_entries[:len(slots)]) and not ext_entries[len(slots)],
-            f'{ext_vt}: exact {len(slots)}-entry IOMobileFramebufferLegacy vtable')
-    ext_owned = []
-    for i, (name, word) in enumerate(ext_entries[:len(slots)]):
-        require(word >> 63 and word >> 48 & 1 and word >> 49 & 3 == 0 and (word >> 32) & 0xffff == slots[i][1],
-                f'{ext_vt} slot {i} ({name}) signed with IA, address diversity and original diversity {slots[i][1]:#x}')
-        if name.startswith(ext_own):
-            ext_owned.append(i)
-        elif '25IOMobileFramebufferLegacy' in name:
-            require(i not in pure, f'{ext_vt}: unresolved abstract target at slot {i}')
-            require(bindings.get(name) == slots[i][0] + slide,
-                    f'{ext_vt} slot {i} ({name}) bound in original-bindings.S')
-        else:
-            require(i < BASE and slots[i][0] not in legacy_family,
-                    f'{ext_vt} slot {i} ({name}) inherited unchanged by original family')
-    require(pure <= set(ext_owned), f'{ext_vt}: every original abstract slot is implemented')
-    ext_undef = {n for n, _, k in ext_found if k == 1 and 'IOMobileFramebufferLegacy' in n}
-    require(ext_undef <= set(bindings),
-            f'{ext_vt}: every original-class import is bound: ' + ', '.join(sorted(ext_undef - set(bindings))))
-    ext_late = OUT / 'ShengExternalDisplay.late.o'
-    run([llvm / 'llvm-objcopy', '--remove-section=__DATA,__mod_init_func',
-         '--globalize-symbol=__GLOBAL__sub_I_ShengExternalDisplay.cpp', ext_obj, ext_late])
-    input_objects.append(ext_late)
-    print(f'ExternalDisplay: {len(ext_owned)} owned, {ext_vt} matches all {len(slots)} original diversities')
+# macOS: external USB-C DP IOMobileFramebufferLegacy subclass (/arm-io/dispext0, gated behind boot-arg dp=3).
+# Shares OriginalLegacyFramebufferABI.h and original-bindings.o with NativeLegacyDisplay; verify exact PAC vtable match.
+ext_obj = OUT / 'ShengExternalDisplay.o'
+compile_cpp(KITS / 'ShengExternalDisplay.cpp', ext_obj,
+        ('-Oz', '-I', str(OUT), '-I', str(ROOT / 'drivers/GopFramebuffer'), '-I', str(KITS)))
+ext_raw = ext_obj.read_bytes()
+ext_found = object_symbols(ext_raw)
+ext_vt = '__ZTV20ShengExternalDisplay'
+ext_own = ('__ZN20ShengExternalDisplay', '__ZNK20ShengExternalDisplay')
+ext_entries = object_vtable(ext_raw, ext_found, ext_vt, len(slots) + 1)
+require(all(ext_entries[:len(slots)]) and not ext_entries[len(slots)],
+    f'{ext_vt}: exact {len(slots)}-entry IOMobileFramebufferLegacy vtable')
+ext_owned = []
+for i, (name, word) in enumerate(ext_entries[:len(slots)]):
+require(word >> 63 and word >> 48 & 1 and word >> 49 & 3 == 0 and (word >> 32) & 0xffff == slots[i][1],
+        f'{ext_vt} slot {i} ({name}) signed with IA, address diversity and original diversity {slots[i][1]:#x}')
+if name.startswith(ext_own):
+    ext_owned.append(i)
+elif '25IOMobileFramebufferLegacy' in name:
+    require(i not in pure, f'{ext_vt}: unresolved abstract target at slot {i}')
+    require(bindings.get(name) == slots[i][0] + slide,
+            f'{ext_vt} slot {i} ({name}) bound in original-bindings.S')
+else:
+    require(i < BASE and slots[i][0] not in legacy_family,
+            f'{ext_vt} slot {i} ({name}) inherited unchanged by original family')
+require(pure <= set(ext_owned), f'{ext_vt}: every original abstract slot is implemented')
+ext_undef = {n for n, _, k in ext_found if k == 1 and 'IOMobileFramebufferLegacy' in n}
+require(ext_undef <= set(bindings),
+    f'{ext_vt}: every original-class import is bound: ' + ', '.join(sorted(ext_undef - set(bindings))))
+ext_late = OUT / 'ShengExternalDisplay.late.o'
+run([llvm / 'llvm-objcopy', '--remove-section=__DATA,__mod_init_func',
+ '--globalize-symbol=__GLOBAL__sub_I_ShengExternalDisplay.cpp', ext_obj, ext_late])
+input_objects.append(ext_late)
+print(f'ExternalDisplay: {len(ext_owned)} owned, {ext_vt} matches all {len(slots)} original diversities')
 print(f'Board drivers: {len(board_objects)} objects')
 archive = OUT / 'libNativeLegacyDisplay.late.a'
 archive.unlink(missing_ok=True)
