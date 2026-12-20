@@ -306,6 +306,19 @@ jobs:
           fi
           scripts/package.sh "${args[@]}"
 
+      - name: debug native kernel
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: debug-native-${{ inputs.os }}-${{ steps.refs.outputs.effective_page }}${{ inputs.ram == 'all' && '' || format('-{0}', inputs.ram) }}
+          retention-days: 1
+          if-no-files-found: warn
+          path: |
+            ${{ steps.refs.outputs.work_dir }}/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped.noctf
+            ${{ steps.refs.outputs.work_dir }}/tree/build/xnu/fileset-reference/mach.release.bcm2837.unstripped.noctf
+            ${{ steps.refs.outputs.work_dir }}/tree/build/native-legacy-display/build-report.json
+            ${{ steps.refs.outputs.work_dir }}/logs/*.log
+
       - uses: actions/cache/save@v4
         if: always() && steps.refs.outputs.uses_seed == 'true' && steps.data-cache.outputs.cache-hit != 'true' && hashFiles(format('{0}/runtime/data.dbr', steps.refs.outputs.work_dir)) != ''
         with:
