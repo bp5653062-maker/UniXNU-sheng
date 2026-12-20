@@ -133,7 +133,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: UniXNU/NativeMetal
-          ref: ${{ steps.refs.outputs.nativemetal_ref }}
+          ref: 82c2454f2289ec37954a408a5d9f8cbb690046c2
           path: NativeMetal
       - uses: actions/checkout@v4
         with:
