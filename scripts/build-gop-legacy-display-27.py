@@ -421,6 +421,12 @@ extern "C" int boot_progress_prepare_scanout(void) {return 1;}
 extern "C" void boot_progress_cancel_scanout(void) {}
 extern "C" void boot_progress_stage(const char *) {}
 extern "C" int boot_progress_pulse_anchor(uintptr_t,uint64_t,unsigned,unsigned,unsigned) {return 0;}
+// ShengExternalDisplay.cpp is the macOS-only USB-C DP subclass (dp=3): iPadOS 27 has no external display
+// object, so provide the optional entry points its weak imports name (the arm64e static link needs them).
+extern "C" void *sheng_external_display_allocate(void) {return nullptr;}
+extern "C" void sheng_ext_display_stats(uint32_t out[12]) {if(out)for(unsigned i=0;i<12;++i)out[i]=0;}
+extern "C" void sheng_external_display_static_init(void) __asm__("__GLOBAL__sub_I_ShengExternalDisplay.cpp");
+extern "C" void sheng_external_display_static_init(void) {}
 ''')
 compile_cpp(support, OUT / 'LegacyDisplaySupport27.o')
 # The keystore state service (AppleKeyStoreState) and its probe, unchanged from iPadOS 17.
@@ -987,24 +993,72 @@ if MACOS:
     input_objects += [aes_late, AES_OUT / 'aes-bindings.o', AES_OUT / 'aes-addresses.o', AES_OUT / 'SoftwareAesProbe.o',
                       AES_OUT / 'FairPlayIdentity.o']
     print(f'AES: {len(aes_used)} original bindings, {aes_vt} matches the original {len(aes_slots)} diversities')
-ext_obj = OUT / 'ShengExternalDisplay.o'
-compile_cpp(KITS / 'ShengExternalDisplay.cpp', ext_obj, ('-Oz', '-I', str(OUT), '-I', str(ROOT / 'drivers/GopFramebuffer'), '-I', str(KITS)))
-ext_raw = ext_obj.read_bytes()
-ext_found = object_symbols(ext_raw)
-ext_vt = '__ZTV20ShengExternalDisplay'
-ext_own = ('__ZN20ShengExternalDisplay', '__ZNK20ShengExternalDisplay')
-ext_entries = object_vtable(ext_raw, ext_found, ext_vt, len(slots) + 1)
-require(all(ext_entries[:len(slots)]) and not ext_entries[len(slots)], 'ExternalDisplay vtable size')
-require(all((word >> 63) and ((word >> 48) & 1) and ((word >> 49) & 3) == 0 and (((word >> 32) & 0xffff) == slots[i][1]) for i, (name, word) in enumerate(ext_entries[:len(slots)])), 'ExternalDisplay slot signatures')
-ext_owned = [i for i, (name, word) in enumerate(ext_entries[:len(slots)]) if name.startswith(ext_own)]
-require(all(name.startswith(ext_own) or (('25IOMobileFramebufferLegacy' in name) and (i not in pure) and (bindings.get(name) == slots[i][0] + slide)) or ((i < BASE) and (slots[i][0] not in legacy_family)) for i, (name, word) in enumerate(ext_entries[:len(slots)])), 'ExternalDisplay slots')
-require(pure <= set(ext_owned), 'ExternalDisplay abstract slots')
-ext_undef = {n for n, _, k in ext_found if k == 1 and 'IOMobileFramebufferLegacy' in n}
-require(ext_undef <= set(bindings), 'ExternalDisplay imports')
-ext_late = OUT / 'ShengExternalDisplay.late.o'
-run([llvm / 'llvm-objcopy', '--remove-section=__DATA,__mod_init_func', '--globalize-symbol=__GLOBAL__sub_I_ShengExternalDisplay.cpp', ext_obj, ext_late])
-input_objects.append(ext_late)
-print(f'ExternalDisplay: {len(ext_owned)} owned, {ext_vt} matches all {len(slots)} original diversities')
+    # macOS: external USB-C DP IOMobileFramebufferLegacy subclass (/arm-io/dispext0, gated behind boot-arg dp=3).
+    # Shares OriginalLegacyFramebufferABI.h and original-bindings.o with NativeLegacyDisplay; verify exact PAC vtable match.
+    ext_obj = OUT / 'ShengExternalDisplay.o'
+    compile_cpp(KITS / 'ShengExternalDisplay.cpp', ext_obj,
+                ('-Oz', '-I', str(OUT), '-I', str(ROOT / 'drivers/GopFramebuffer'), '-I', str(KITS)))
+    ext_raw = ext_obj.read_bytes()
+    ext_found = object_symbols(ext_raw)
+    ext_vt = '__ZTV20ShengExternalDisplay'
+    ext_own = ('__ZN20ShengExternalDisplay', '__ZNK20ShengExternalDisplay')
+    ext_entries = object_vtable(ext_raw, ext_found, ext_vt, len(slots) + 1)
+    require(all(ext_entries[:len(slots)]) and not ext_entries[len(slots)],
+            f'{ext_vt}: exact {len(slots)}-entry IOMobileFramebufferLegacy vtable')
+    ext_owned = []
+    for i, (name, word) in enumerate(ext_entries[:len(slots)]):
+        require(word >> 63 and word >> 48 & 1 and word >> 49 & 3 == 0 and (word >> 32) & 0xffff == slots[i][1],
+                f'{ext_vt} slot {i} ({name}) signed with IA, address diversity and original diversity {slots[i][1]:#x}')
+        if name.startswith(ext_own):
+            ext_owned.append(i)
+        elif '25IOMobileFramebufferLegacy' in name:
+            require(i not in pure, f'{ext_vt}: unresolved abstract target at slot {i}')
+            require(bindings.get(name) == slots[i][0] + slide,
+                    f'{ext_vt} slot {i} ({name}) bound in original-bindings.S')
+        else:
+            require(i < BASE and slots[i][0] not in legacy_family,
+                    f'{ext_vt} slot {i} ({name}) inherited unchanged by original family')
+    require(pure <= set(ext_owned), f'{ext_vt}: every original abstract slot is implemented')
+    ext_undef = {n for n, _, k in ext_found if k == 1 and 'IOMobileFramebufferLegacy' in n}
+    require(ext_undef <= set(bindings),
+            f'{ext_vt}: every original-class import is bound: ' + ', '.join(sorted(ext_undef - set(bindings))))
+    ext_late = OUT / 'ShengExternalDisplay.late.o'
+    run([llvm / 'llvm-objcopy', '--remove-section=__DATA,__mod_init_func',
+         '--globalize-symbol=__GLOBAL__sub_I_ShengExternalDisplay.cpp', ext_obj, ext_late])
+    input_objects.append(ext_late)
+    print(f'ExternalDisplay: {len(ext_owned)} owned, {ext_vt} matches all {len(slots)} original diversities')
+print(f'Board drivers: {len(board_objects)} objects')
+archive = OUT / 'libNativeLegacyDisplay.late.a'
+archive.unlink(missing_ok=True)
+run(['xcrun', 'ar', 'rcs', archive, late, OUT / 'original-bindings.o', OUT / 'original-addresses.o', OUT / 'LegacyDisplayProbe.o', OUT / 'LegacyDisplaySupport27.o', gop_late,
+     OUT / 'KeyStoreProbe.o', keyevents_late, *input_objects])
+sources = [ROOT / 'drivers/GopFramebuffer/NativeLegacyDisplay.cpp', ROOT / 'drivers/GopFramebuffer/NativeLegacyRequest.h',
+           ROOT / 'drivers/GopFramebuffer/NativeGOPPresenter.cpp', ROOT / 'drivers/GopFramebuffer/NativeGOPWire.h',
+           ROOT / 'drivers/GopFramebuffer/NativeDpuBackend.h',
+           ROOT / 'drivers/GopFramebuffer/NativeHalfCodes.h', ROOT / 'drivers/GopFramebuffer/NativeLatchSchedule.h',
+           ROOT / 'drivers/GopFramebuffer/NativeScanReturn.h', ROOT / 'drivers/GopFramebuffer/NativeSnapshotPin.h',
+           ROOT / 'drivers/GopFramebuffer/NativeTimedPresent.h', source,
+           ROOT / 'scripts' / ABI_PATH.name, keystore_source, KITS / 'AksDiagExport.h',
+           ROOT / 'drivers/AppleKeyStoreState/NativeKeyStoreEvents.cpp',
+           ROOT / 'drivers/AppleKeyStoreState/NativeKeyStoreIdentityFile.h',
+           ROOT / f'scripts/hid-device-{BUILD}.json', hid_probe]
+sources += [KITS / name for name in ('CpuFreqProbe.cpp', 'CpuFreqSnapshot.h', 'ThermalPolicy.h', 'ThermalProbe.h', 'ThermalProbe.cpp', 'ThermalLevel.h', 'ThermalLevel.cpp', 'GpuPowerProbe.cpp', 'GpuDcvsPolicy.h', 'GpuIfpc.h', 'GpuLlcc.h')]
+sources += [KITS / name for name in ('BluetoothProbe.cpp', 'BluetoothFirmware.h', 'BluetoothHciTrace.h', 'WcnPower.h')]
+sources += [KITS / name for name in ('AudioProbe.cpp', 'ShengAudioReach.c', 'ShengAudioReach.h', 'ShengGpr.c', 'ShengGpr.h',
+            'ShengAudioStream.h', 'ShengAudioOob.h', 'ShengCs35l43.c', 'ShengCs35l43.h', 'ShengStockFallbackEq.h',
+            'ShengCs35Halo.c', 'ShengCs35Halo.h', 'ShengStockAudio.h')]
+if USE_NATIVE_IOA2_AUDIO:
+    sources += [IOA2 / 'include/NativeIOA2Audio.h', IOA2 / 'include/NativeIOA2Core.h', IOA2 / 'include/OriginalIOAudio2ABI.h',
+                IOA2 / 'src/NativeIOA2Core.c', IOA2 / 'src/NativeIOA2Audio.cpp', IOA2 / 'abi/ios27-24A446/IOAudio2Bindings.S',
+                IOA2 / 'scripts/patch_ioa2_asm.py']
+sources += [ROOT / 'scripts/build-qca-bluetooth.py', BLUETOOTH / 'tools/source-lock.json']
+sources += [Path(name) for name in json.loads((board_dir / 'qca-bluetooth/report.json').read_text())['source']]
+for directory in ('include', 'src', 'shim', 'out/linux'):
+    sources += sorted((BLUETOOTH / directory).rglob('*.h'))
+sources += [ROOT / 'kits/Sm8550Platform' / name for name in ('Sm8550GeniUart.h', 'Sm8550QupDma.h',
+            'dpu/Sm8550Dpu9Catalog.h', 'dpu/Sm8550Dpu9Planes.h', 'dpu/Sm8550Dpu9Color.h', 'dpu/Sm8550Dpu9Sync.h')]
+sources += [KITS / 'VideoProbe.cpp', KITS / 'VideoToolboxProbe.cpp', ROOT / 'scripts/build-qcom-iris.py', IRIS / 'tools/source-lock.json',
+            ROOT / 'kits/Sm8550Platform/Sm8550VideoCc.c', ROOT / 'kits/Sm8550Platform/Sm8550AppsSmmu.c']
 if (CAM / 'include/QcomCamPipeline.h').exists() and (CAM / 'kernel/QcomCameraDarwin.cpp').exists():
     sources += [KITS / 'CameraProbe.cpp', DEVICE / 'scripts/build-qcom-camera.py']
     sources += [Path(name) for name in json.loads((board_dir / 'qcom-camera/c/report.json').read_text())['source']]
