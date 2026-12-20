@@ -2,7 +2,7 @@
 """Build the C parts of QcomIris (the iris core, sessions and buffers, the VPU SMMU domain, the VideoToolbox paravirtualized codec
 host) for the selected native kernel, with the flags of one osfmk file. The ArmSmmu4K kit itself comes from the GPU kit archive.
 Prints OBJ lines for the board build."""
-import argparse, hashlib, json, subprocess, sys
+import argparse, hashlib, json, subprocess, sys, time
 from pathlib import Path
 p = argparse.ArgumentParser(description=__doc__)
 p.add_argument('component', type=Path)
@@ -11,7 +11,14 @@ p.add_argument('--tree', type=Path, required=True)
 a = p.parse_args()
 component, tree, out = a.component.resolve(), a.tree.resolve(), a.output.resolve()
 out.mkdir(parents=True, exist_ok=True)
-subprocess.run([sys.executable, component / 'tools/fetch-sources.py'], check=True, stdout=subprocess.DEVNULL)
+for _attempt in range(5):
+    _fetch = subprocess.run([sys.executable, component / 'tools/fetch-sources.py'], stdout=subprocess.DEVNULL)
+    if _fetch.returncode == 0:
+        break
+    print(f'fetch-sources.py failed (attempt {_attempt + 1}, exit {_fetch.returncode}); retrying', file=sys.stderr)
+    time.sleep(5)
+else:
+    raise SystemExit('fetch-sources.py failed after 5 attempts')
 iris = component / 'deps/linux/drivers/media/platform/qcom/iris'
 recipe = json.loads((tree / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/startup.o.json').read_text().strip().rstrip(','))
 sources = sorted((component / 'src').glob('*.c')) + [iris / 'iris_vpu_buffer.c']

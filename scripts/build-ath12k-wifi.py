@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compile the WiFi module (Ath12kWifi) to kernel objects for the board build. Usage: build-ath12k-wifi.py <module dir> <output dir>
 Prints one line "OBJ <path>" per object. The module fetches its pinned public sources with tools/fetch-sources.sh and lays out its generated include trees with tools/prepare.sh first."""
-import hashlib, json, shlex, shutil, subprocess, sys
+import hashlib, json, shlex, shutil, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -13,7 +13,14 @@ out.mkdir(parents=True, exist_ok=True)
 (out / 'build-report.json').unlink(missing_ok=True)
 raw = out / 'raw'
 raw.mkdir(exist_ok=True)
-subprocess.run(['bash', str(module / 'tools/fetch-sources.sh')], check=True, stdout=subprocess.DEVNULL)
+for _attempt in range(5):
+    _fetch = subprocess.run(['bash', str(module / 'tools/fetch-sources.sh')], stdout=subprocess.DEVNULL)
+    if _fetch.returncode == 0:
+        break
+    print(f'fetch-sources.sh failed (attempt {_attempt + 1}, exit {_fetch.returncode}); retrying', file=sys.stderr)
+    time.sleep(5)
+else:
+    raise SystemExit('fetch-sources.sh failed after 5 attempts')
 subprocess.run(['bash', str(module / 'tools/prepare.sh')], check=True, stdout=subprocess.DEVNULL)
 clang = subprocess.run(['xcrun', '-f', 'clang'], check=True, capture_output=True, text=True).stdout.strip()
 resource = subprocess.run([clang, '-print-resource-dir'], check=True, capture_output=True, text=True).stdout.strip() + '/include'
