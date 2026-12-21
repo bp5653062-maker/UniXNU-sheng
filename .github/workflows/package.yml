@@ -52,12 +52,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: package-${{ github.ref }}-${{ inputs.os }}-${{ inputs.page_size }}
+  group: package-${{ github.ref }}-${{ inputs.os }}-${{ inputs.page_size }}-${{ github.run_id }}
   cancel-in-progress: true
 
 jobs:
   package:
-    runs-on: xcode-27
+    runs-on: macos-15-intel
     timeout-minutes: 360
     env:
       HOMEBREW_NO_AUTO_UPDATE: 1
