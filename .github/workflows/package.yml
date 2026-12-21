@@ -165,9 +165,28 @@ jobs:
           curl -Ls --retry 3 --connect-timeout 20 https://micro.mamba.pm/api/micromamba/osx-64/latest | tar -xj -C "$HOME" bin/micromamba
           "$HOME/bin/micromamba" create -y -p "$HOME/conda-tools" -c conda-forge --override-channels llvm-tools=20.1.8 lld=20.1.8 clang=20.1.8 dtc bison unifdef glslang ipsw m4
           CONDA="$HOME/conda-tools"
-          mkdir -p "$HOME/toolbin"
-          wrap() { printf '#!/bin/sh\nexec "%s" "$@"\n' "$2" > "$HOME/toolbin/$1"; chmod +x "$HOME/toolbin/$1"; }
-          for t in dtc fdtget fdtput bison m4 unifdef glslang glslangValidator ipsw; do wrap "$t" "$CONDA/bin/$t"; done
+          for f in "$CONDA"/bin/*-20; do
+            [ -e "$f" ] || continue
+            b=$(basename "$f"); ln -sf "$b" "$CONDA/bin/${b%-20}"
+          done
+          mkdir -p "$HOME/toolbin" "$HOME/brewshim/llvm/bin" "$HOME/brewshim/lld/bin"
+          wrap() { printf '#!/bin/sh\nexec "%s" "$@"\n' "$2" > "$1"; chmod +x "$1"; }
+          for t in dtc fdtget fdtput bison m4 unifdef glslang glslangValidator ipsw; do wrap "$HOME/toolbin/$t" "$CONDA/bin/$t"; done
+          for f in "$CONDA"/bin/llvm-*; do
+            [ -e "$f" ] || continue
+            b=$(basename "$f"); case "$b" in *-20) continue;; esac
+            tgt="$CONDA/bin/$b"; [ -e "$CONDA/bin/$b-20" ] && tgt="$CONDA/bin/$b-20"
+            wrap "$HOME/toolbin/$b" "$tgt"
+            wrap "$HOME/brewshim/llvm/bin/$b" "$tgt"
+          done
+          wrap "$HOME/brewshim/llvm/bin/clang" "$CONDA/bin/clang-20"
+          wrap "$HOME/brewshim/llvm/bin/clang++" "$CONDA/bin/clang++-20"
+          if [ -e "$CONDA/bin/llvm-config-20" ]; then wrap "$HOME/brewshim/llvm/bin/llvm-config" "$CONDA/bin/llvm-config-20"; fi
+          wrap "$HOME/brewshim/lld/bin/lld-link" "$CONDA/bin/lld-link"
+          sudo mkdir -p /usr/local/opt/llvm /usr/local/opt/lld
+          sudo rm -rf /usr/local/opt/llvm/bin /usr/local/opt/lld/bin
+          sudo cp -a "$HOME/brewshim/llvm/bin" /usr/local/opt/llvm/bin
+          sudo cp -a "$HOME/brewshim/lld/bin" /usr/local/opt/lld/bin
           MT="$HOME/mtools-src"; mkdir -p "$MT"
           ok=0
           for u in https://mirrors.kernel.org/gnu/mtools/mtools-4.0.50.tar.gz https://ftpmirror.gnu.org/mtools/mtools-4.0.50.tar.gz https://ftp.gnu.org/gnu/mtools/mtools-4.0.50.tar.gz; do
@@ -190,6 +209,8 @@ jobs:
           wrap_tc llvm-nm "$CONDA/bin/llvm-nm-20"
           wrap_tc llvm-objcopy "$CONDA/bin/llvm-objcopy-20"
           wrap_tc lld-link "$CONDA/bin/lld-link"
+          echo "LLVM_PREFIX=$CONDA" >> "$GITHUB_ENV"
+          echo "LLD_PREFIX=$CONDA" >> "$GITHUB_ENV"
           echo "CLANG_BIN=$TOOLCHAIN_DIR/" >> "$GITHUB_ENV"
           echo "NATIVE_METAL_DIR=$(pwd)/NativeMetal" >> "$GITHUB_ENV"
           echo "UNIXNU_NATIVEMETAL_DIR=$(pwd)/NativeMetal" >> "$GITHUB_ENV"
