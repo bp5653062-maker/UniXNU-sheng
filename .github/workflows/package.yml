@@ -162,7 +162,7 @@ jobs:
 
       - name: tools
         run: |
-          brew install dtc mtools bison pkgconf rustup blacktop/tap/ipsw unifdef zstd openssl@3 glslang
+          brew install dtc mtools bison rustup blacktop/tap/ipsw unifdef glslang
           curl -Ls https://micro.mamba.pm/api/micromamba/osx-64/latest | tar -xj -C "$HOME" bin/micromamba
           "$HOME/bin/micromamba" create -y -p "$HOME/conda-llvm" -c conda-forge --override-channels llvm-tools=20.1.8 lld=20.1.8 clang=20.1.8
           LLVM_PREFIX="$HOME/conda-llvm"
