@@ -162,27 +162,34 @@ jobs:
 
       - name: tools
         run: |
-          brew install dtc mtools bison rustup blacktop/tap/ipsw unifdef glslang
-          curl -Ls https://micro.mamba.pm/api/micromamba/osx-64/latest | tar -xj -C "$HOME" bin/micromamba
-          "$HOME/bin/micromamba" create -y -p "$HOME/conda-llvm" -c conda-forge --override-channels llvm-tools=20.1.8 lld=20.1.8 clang=20.1.8
-          LLVM_PREFIX="$HOME/conda-llvm"
-          LLD_PREFIX="$HOME/conda-llvm"
-          BISON_PREFIX=$(brew --prefix bison)
-          for name in llvm-lib llvm-rc llvm-nm llvm-objcopy; do
-            ln -sf "$LLVM_PREFIX/bin/$name-20" "$LLVM_PREFIX/bin/$name"
+          curl -Ls --retry 3 --connect-timeout 20 https://micro.mamba.pm/api/micromamba/osx-64/latest | tar -xj -C "$HOME" bin/micromamba
+          "$HOME/bin/micromamba" create -y -p "$HOME/conda-tools" -c conda-forge --override-channels llvm-tools=20.1.8 lld=20.1.8 clang=20.1.8 dtc bison unifdef glslang ipsw m4
+          CONDA="$HOME/conda-tools"
+          mkdir -p "$HOME/toolbin"
+          wrap() { printf '#!/bin/sh\nexec "%s" "$@"\n' "$2" > "$HOME/toolbin/$1"; chmod +x "$HOME/toolbin/$1"; }
+          for t in dtc fdtget fdtput bison m4 unifdef glslang glslangValidator ipsw; do wrap "$t" "$CONDA/bin/$t"; done
+          MT="$HOME/mtools-src"; mkdir -p "$MT"
+          ok=0
+          for u in https://mirrors.kernel.org/gnu/mtools/mtools-4.0.50.tar.gz https://ftpmirror.gnu.org/mtools/mtools-4.0.50.tar.gz https://ftp.gnu.org/gnu/mtools/mtools-4.0.50.tar.gz; do
+            if curl -fL --retry 2 --connect-timeout 20 -o "$HOME/mtools.tar.gz" "$u" && tar -xzf "$HOME/mtools.tar.gz" -C "$MT" --strip-components=1; then ok=1; break; fi
           done
-          ln -sf "$LLVM_PREFIX/bin/clang-20" "$LLVM_PREFIX/bin/clang"
-          # Keep Homebrew llvm OFF PATH so Xcode clang compiles XNU/macOS cleanly.
+          [ "$ok" = 1 ]
+          (cd "$MT" && ./configure --disable-debug --prefix="$HOME/mtools" --without-x LIBS=-liconv >/dev/null && make -j4 >/dev/null && make install >/dev/null)
+          export PATH="$HOME/toolbin:$HOME/mtools/bin:$PATH"
           {
+            echo "$HOME/toolbin"
+            echo "$HOME/mtools/bin"
             echo "$HOME/.cargo/bin"
-            echo "$BISON_PREFIX/bin"
           } >> "$GITHUB_PATH"
           TOOLCHAIN_DIR="$(pwd)/uefi-toolchain"
           mkdir -p "$TOOLCHAIN_DIR"
-          for name in clang llvm-lib llvm-rc llvm-nm llvm-objcopy; do
-            ln -sf "$LLVM_PREFIX/bin/$name" "$TOOLCHAIN_DIR/$name"
-          done
-          ln -sf "$LLD_PREFIX/bin/lld-link" "$TOOLCHAIN_DIR/lld-link"
+          wrap_tc() { printf '#!/bin/sh\nexec "%s" "$@"\n' "$2" > "$TOOLCHAIN_DIR/$1"; chmod +x "$TOOLCHAIN_DIR/$1"; }
+          wrap_tc clang "$CONDA/bin/clang-20"
+          wrap_tc llvm-lib "$CONDA/bin/llvm-lib-20"
+          wrap_tc llvm-rc "$CONDA/bin/llvm-rc-20"
+          wrap_tc llvm-nm "$CONDA/bin/llvm-nm-20"
+          wrap_tc llvm-objcopy "$CONDA/bin/llvm-objcopy-20"
+          wrap_tc lld-link "$CONDA/bin/lld-link"
           echo "CLANG_BIN=$TOOLCHAIN_DIR/" >> "$GITHUB_ENV"
           echo "NATIVE_METAL_DIR=$(pwd)/NativeMetal" >> "$GITHUB_ENV"
           echo "UNIXNU_NATIVEMETAL_DIR=$(pwd)/NativeMetal" >> "$GITHUB_ENV"
