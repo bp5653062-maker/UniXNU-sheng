@@ -85,7 +85,7 @@ static const char boot_log_dc_fmt_35[] __attribute__((section("__DATA_CONST,__co
 static const char boot_log_dc_fmt_36[] __attribute__((section("__DATA_CONST,__const"))) = "L st=%d req=%d lvl=%d a=%d b=%d xerr=%d irq=%x ea=%x eb=%x err=%d goal=%d fade=%d";
 static const char boot_log_dc_fmt_37[] __attribute__((section("__DATA_CONST,__const"))) = "[idle] cleared=%u refused=%u enter=%u/%u/%u/%u/%u/%u/%u/%u disallowed=%u/%u/%u/%u/%u/%u/%u/%u";
 #if (!defined(XNU_ARM64_16K_PAGES) || !XNU_ARM64_16K_PAGES) && (!defined(__ARM_16K_PG__) || !__ARM_16K_PG__)
-static const char boot_log_dc_fmt_38[] __attribute__((section("__DATA_CONST,__const"))) = "[cs sha] E %lluM/%llums/%llucpu P %lluM/%llums/%llucpu chunks %lu %llums record %llums";
+static const char boot_log_dc_fmt_38[] __attribute__((section("__DATA_CONST,__const"), unused)) = "[cs sha] E %lluM/%llums/%llucpu P %lluM/%llums/%llucpu chunks %lu %llums record %llums";
 #endif
 static const char boot_log_dc_fmt_39[] __attribute__((section("__DATA_CONST,__const"))) = "REJ acc=%u rej=%u r=%u st=%x/%x/%x op=%x/%x/%x wh=%ux%u s=%llx/%llx/%llx/%llx cls=%.24s";
 static const char boot_log_dc_fmt_40[] __attribute__((section("__DATA_CONST,__const"))) = "REJ2 rect0=%u,%u,%u,%u rect1=%u,%u,%u,%u surf %llux%llu fmt=%08llx planes=%llu stride=%llu alloc=%llu len=%llu";
