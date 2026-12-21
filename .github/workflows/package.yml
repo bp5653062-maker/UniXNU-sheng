@@ -57,7 +57,7 @@ concurrency:
 
 jobs:
   package:
-    runs-on: macos-26
+    runs-on: macos-15-intel
     timeout-minutes: 360
     env:
       HOMEBREW_NO_AUTO_UPDATE: 1
@@ -162,10 +162,16 @@ jobs:
 
       - name: tools
         run: |
-          brew install dtc llvm lld cmake mtools ninja bison pkgconf rustup blacktop/tap/ipsw unifdef zstd openssl@3 glslang
-          LLVM_PREFIX=$(brew --prefix llvm)
-          LLD_PREFIX=$(brew --prefix lld)
+          brew install dtc mtools bison pkgconf rustup blacktop/tap/ipsw unifdef zstd openssl@3 glslang
+          curl -Ls https://micro.mamba.pm/api/micromamba/osx-64/latest | tar -xj -C "$HOME" bin/micromamba
+          "$HOME/bin/micromamba" create -y -p "$HOME/conda-llvm" -c conda-forge --override-channels llvm-tools=20.1.8 lld=20.1.8 clang=20.1.8
+          LLVM_PREFIX="$HOME/conda-llvm"
+          LLD_PREFIX="$HOME/conda-llvm"
           BISON_PREFIX=$(brew --prefix bison)
+          for name in llvm-lib llvm-rc llvm-nm llvm-objcopy; do
+            ln -sf "$LLVM_PREFIX/bin/$name-20" "$LLVM_PREFIX/bin/$name"
+          done
+          ln -sf "$LLVM_PREFIX/bin/clang-20" "$LLVM_PREFIX/bin/clang"
           # Keep Homebrew llvm OFF PATH so Xcode clang compiles XNU/macOS cleanly.
           {
             echo "$HOME/.cargo/bin"
