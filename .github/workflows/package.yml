@@ -182,7 +182,9 @@ jobs:
           wrap "$HOME/brewshim/llvm/bin/clang" "$CONDA/bin/clang-20"
           wrap "$HOME/brewshim/llvm/bin/clang++" "$CONDA/bin/clang++-20"
           if [ -e "$CONDA/bin/llvm-config-20" ]; then wrap "$HOME/brewshim/llvm/bin/llvm-config" "$CONDA/bin/llvm-config-20"; fi
-          wrap "$HOME/brewshim/lld/bin/lld-link" "$CONDA/bin/lld-link"
+          for t in lld ld.lld ld64.lld wasm-ld lld-link; do
+            if [ -e "$CONDA/bin/$t" ]; then wrap "$HOME/toolbin/$t" "$CONDA/bin/$t"; wrap "$HOME/brewshim/lld/bin/$t" "$CONDA/bin/$t"; fi
+          done
           sudo mkdir -p /usr/local/opt/llvm /usr/local/opt/lld
           sudo rm -rf /usr/local/opt/llvm/bin /usr/local/opt/lld/bin
           sudo cp -a "$HOME/brewshim/llvm/bin" /usr/local/opt/llvm/bin
